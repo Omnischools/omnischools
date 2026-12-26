@@ -11,6 +11,10 @@ import { breakdownFooter, pluralise, type BreakdownChrome } from "./tier-chrome"
 import { vacancyTone } from "./vacancy-tone";
 import { Absent } from "./primitives";
 import { DemoChip, ABSENT_NTC_TITLE } from "./cpd-visuals";
+import {
+  entityHeadcountDisclosesIndividual,
+  SMALL_ENTITY_DISCLOSURE_TITLE,
+} from "@/lib/oversight/suppression";
 import type { NtcProvenance } from "@/lib/oversight/cpd";
 
 /**
@@ -307,6 +311,16 @@ export function BreakdownTable({
    */
   const plcCoverageCell = (row: BreakdownRow, bold?: boolean) => {
     if (row.plcCoverage === null) return <Absent title="No PLC data" />;
+    // SMALL-ENTITY WITHHOLDING — a named school with fewer than SMALL_CELL_THRESHOLD teachers makes
+    // "N of M teachers take part in a PLC" individually attributable (suppression.ts's owner policy).
+    // Presentation-only: the row's numerator/denominator are untouched, so the tier Σ÷Σ roll-up and
+    // the breakdown's Σchildren≡total reconciliation are unchanged. Sits AFTER the data-absence check,
+    // so "no data" is never relabelled "withheld". Inert for region/district child rows (headcount≫5).
+    if (
+      row.plcTermHeadcount !== null &&
+      entityHeadcountDisclosesIndividual(row.plcTermHeadcount)
+    )
+      return <Absent title={SMALL_ENTITY_DISCLOSURE_TITLE} />;
     const title =
       row.plcInPlc === null || row.plcTermHeadcount === null
         ? undefined
@@ -346,6 +360,18 @@ export function BreakdownTable({
     if (row.plcThresholdRows === 0) return <Absent title={ABSENT_NTC_TITLE} />;
     // Threshold IS sourced but the denominator is 0/absent: a "No PLC data" absence, NOT the NTC gate.
     if (row.cpdCompliance === null) return <Absent title="No PLC data" />;
+    // SMALL-ENTITY WITHHOLDING — a named school with fewer than SMALL_CELL_THRESHOLD teachers makes
+    // "0 of 1 teachers met the national CPD requirement" one named individual (suppression.ts's owner
+    // policy — the owner's stated concern). Presentation-only: components stay on the row, so the tier
+    // Σ÷Σ total and the Σchildren≡total reconciliation are unchanged. Sits AFTER every data-presence
+    // check (so "no data"/"not sourced" are never relabelled "withheld") and BEFORE the figure render.
+    // By here cpdCompliance is non-null, so plcAnnualHeadcount is finite and > 0. Inert for region/
+    // district child rows and for any multi-school total (headcount ≫ 5).
+    if (
+      row.plcAnnualHeadcount !== null &&
+      entityHeadcountDisclosesIndividual(row.plcAnnualHeadcount)
+    )
+      return <Absent title={SMALL_ENTITY_DISCLOSURE_TITLE} />;
     const title =
       row.plcThreshold === null || row.plcAnnualHeadcount === null
         ? undefined

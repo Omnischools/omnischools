@@ -44,10 +44,20 @@
  * ═══ DELIBERATELY NOT INVENTED ══════════════════════════════════════════════════════════════════
  * Whether a small `ALL` denominator should itself be suppressed (a 3-teacher school publishing any
  * staff figure at all) is a policy question with a real cost either way — it would blank the
- * smallest schools' staffing data entirely — and no owner has answered it. The rule as specified
- * publishes `ALL` unconditionally, and that is what is implemented. `allBelowThreshold` is reported
- * on the decision so a surface can show a caveat, and so the day someone answers the question the
- * change is one branch here rather than a hunt through every reader.
+ * smallest schools' staffing data entirely. The owner has now answered it FOR THE PER-TEACHER CPD/PLC
+ * figures (increment L): a sex='ALL' per-teacher count or rate whose denominator is one entity's own
+ * teacher headcount — "0 of 1 teachers met the national CPD requirement" — is individually
+ * attributable at a 1–4 teacher school exactly as loudly as a sexed cell is, so it is WITHHELD when
+ * that denominator is below `SMALL_CELL_THRESHOLD`. `sexedStaffDisclosureDecision` still publishes the
+ * `ALL` cell unconditionally (the decision object itself is sex-centric and roll-up-agnostic), and
+ * `allBelowThreshold` remains the hook: the CPD surfaces consult it (panel, `cpd.ts`) or re-derive the
+ * same `SMALL_CELL_THRESHOLD` test from the per-row denominator they already hold (breakdown table),
+ * and the withholding is a PRESENTATION decision that never mutates the aggregated numerators or
+ * denominators — so the breakdown's Σchildren ≡ total reconciliation is untouched. The shared predicate
+ * and copy below keep that one threshold and one sentence in one place.
+ *
+ * Still deliberately NOT invented here: suppressing the `ALL` cell of the OTHER (non-CPD) sexed staff
+ * surfaces, and any pupil-grain small-cell rule — neither is this owner decision's scope.
  */
 
 export const SMALL_CELL_THRESHOLD = 5;
@@ -167,3 +177,32 @@ export function suppressionCaveat(decision: SuppressionDecision): string | null 
   if (decision.suppressed.size === 0) return null;
   return `Sex breakdown suppressed — fewer than ${SMALL_CELL_THRESHOLD} teachers in at least one group. The all-staff figure is published; the split is not, because publishing one group beside the total would disclose the other.`;
 }
+
+/* ─────────────────────── small-ENTITY (sex='ALL') per-teacher disclosure ─────────────────────────
+ *
+ * The complement of the sexed rule above, for the owner decision recorded in the module doc. A sex
+ * cell is withheld when ONE sex is below the threshold; an ALL per-teacher figure is withheld when the
+ * ENTITY'S OWN total teacher headcount is below it — because "0 of 1 teachers met the requirement" is
+ * one named person. This reuses the SAME `SMALL_CELL_THRESHOLD` and the SAME fail-closed test, so a
+ * surface never writes a fresh `< 5` of its own and the two rules can never drift apart.
+ */
+
+/**
+ * True when a sex='ALL' per-teacher figure (a count, or a rate on a teacher-headcount denominator)
+ * discloses individuals because the entity's own teacher headcount is below `SMALL_CELL_THRESHOLD`.
+ * A NULL / unknown headcount fails CLOSED (an unknown headcount is not a large one), exactly as
+ * `allBelowThreshold` does — but a surface must first rule out genuine data-absence, so that
+ * "we cannot see it" is never relabelled as "withheld for privacy" (it is a different sentence).
+ */
+export function entityHeadcountDisclosesIndividual(headcount: number | null | undefined): boolean {
+  return belowThreshold(headcount);
+}
+
+/**
+ * The replacement copy for a withheld ALL per-teacher figure — a cell title or an inline absence.
+ * Distinct from "no data" and from "not yet sourced": the figure exists and is deliberately withheld,
+ * and it is NOT a zero.
+ */
+export const SMALL_ENTITY_DISCLOSURE_TITLE =
+  `Withheld to protect individuals — fewer than ${SMALL_CELL_THRESHOLD} teachers here, ` +
+  `so a per-teacher figure would identify them. Withheld, not zero.`;
