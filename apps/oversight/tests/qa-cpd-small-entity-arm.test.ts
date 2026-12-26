@@ -1165,6 +1165,32 @@ describe("TERM and ANNUAL per-teacher figures are withheld on their OWN roll (QA
     );
     expect(markup).not.toContain("1 of 2 teachers take part in a PLC");
     expect(markup).toContain(SMALL_ENTITY_DISCLOSURE_TITLE);
+    // The caveat must NOT misstate the entity's size next to the PUBLISHED annual figures (Dex F1).
+    // The term line names the term; the year's "28 of 40 teachers met …" is shown; and nothing on
+    // the panel claims "fewer than 5 … in total" beside that 40-teacher sentence.
+    expect(markup).toContain("per-teacher PLC figures are withheld");
+    expect(markup).toContain("fewer than 5 teachers are on roll this term");
+    expect(markup).toContain("28 of 40 teachers met the national CPD requirement");
+    expect(markup).not.toContain("in total");
+    expect(markup).not.toContain("per-teacher CPD figures are withheld");
+  });
+
+  it("the converse H panel names the YEAR, not the term, and publishes the term figure", async () => {
+    const panel = okValue(await getTeacherCpd(districtScope, H_TERM, H_ANNUAL));
+    const markup = renderToStaticMarkup(
+      createElement(CpdPanel, {
+        data: panel,
+        termLabel: "Term 1",
+        annualLabel: "2008/09",
+        tierNoun: "district",
+      }),
+    );
+    expect(markup).toContain("per-teacher CPD figures are withheld");
+    expect(markup).toContain("fewer than 5 teachers are on roll this year");
+    expect(markup).not.toContain("per-teacher PLC figures are withheld");
+    // The 40-teacher term roll publishes coverage; only the 3-teacher year is withheld.
+    expect(markup).toContain("22 of 40 teachers take part in a PLC");
+    expect(markup).not.toContain("in total");
   });
 });
 

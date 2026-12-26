@@ -10,7 +10,10 @@ import type {
 import { Absent, Panel } from "./primitives";
 import { formatCount, formatRatio, formatRatioPercent } from "./kpi-card";
 import { pluralNoun } from "./tier-chrome";
-import { SMALL_CELL_THRESHOLD, SMALL_ENTITY_DISCLOSURE_TITLE } from "@/lib/oversight/suppression";
+import {
+  SMALL_CELL_THRESHOLD,
+  SMALL_ENTITY_DISCLOSURE_TITLE,
+} from "@/lib/oversight/suppression";
 import { DEMO_CHIP_TOOLTIP, isDemo } from "./cpd-tone";
 
 /**
@@ -176,7 +179,10 @@ export function PlcProgressBar({
         <span className="font-mono text-[12px] font-semibold text-navy">{figure}</span>
       </div>
       <div className="h-[8px] overflow-hidden rounded-[4px] bg-bg" aria-hidden>
-        <span className="block h-full rounded-[4px] bg-gold-soft" style={{ width: barWidth(rate) }} />
+        <span
+          className="block h-full rounded-[4px] bg-gold-soft"
+          style={{ width: barWidth(rate) }}
+        />
       </div>
     </div>
   );
@@ -334,7 +340,10 @@ export function CpdPanel({
    */
   const categoriesAbsent =
     data.specialised.status === "ABSENT" && data.recommended.status === "ABSENT";
-  const targetClause = target === null ? "the national CPD requirement" : `the national CPD requirement (${formatPoints(target)} pts)`;
+  const targetClause =
+    target === null
+      ? "the national CPD requirement"
+      : `the national CPD requirement (${formatPoints(target)} pts)`;
 
   return (
     <Panel
@@ -374,7 +383,8 @@ export function CpdPanel({
 
         {/* A2 — PLC coverage: Σteachers_in_plc ÷ Σteacher_headcount. SEXED (parity). */}
         <div className="mt-3">
-          {data.plcCoverage.status === "ABSENT" || data.plcCoverage.status === "WITHHELD" ? (
+          {data.plcCoverage.status === "ABSENT" ||
+          data.plcCoverage.status === "WITHHELD" ? (
             <Line>
               Teachers taking part in a PLC:{" "}
               {data.plcCoverage.status === "WITHHELD" ? (
@@ -401,11 +411,7 @@ export function CpdPanel({
           )}
           {data.plcCoverage.bySex ? (
             <ParityRow
-              label={
-                <>
-                  Women teachers in a PLC vs men — a parity read, not a ranking.
-                </>
-              }
+              label={<>Women teachers in a PLC vs men — a parity read, not a ranking.</>}
               female={data.plcCoverage.bySex.female}
               male={data.plcCoverage.bySex.male}
               /* PLC-OPERATIONAL, so never chipped: `plcRate`/`plcValue` cannot return a DEMO
@@ -470,8 +476,8 @@ export function CpdPanel({
 
         <p className="mt-3 text-[10.5px] text-navy-3">
           PLC figures are this term&apos;s, aggregated from schools&apos; own Professional
-          Learning Community registers. Coverage and rates are re-derived from pooled counts
-          — never an average of school rates.
+          Learning Community registers. Coverage and rates are re-derived from pooled
+          counts — never an average of school rates.
         </p>
       </div>
 
@@ -495,7 +501,8 @@ export function CpdPanel({
 
         {/* B1 — the headline mean. Denominator is cpd_points_teacher_count, NOT headcount (AC-14). */}
         <div className="mt-3">
-          {data.pointsMean.status === "ABSENT" || data.pointsMean.status === "WITHHELD" ? (
+          {data.pointsMean.status === "ABSENT" ||
+          data.pointsMean.status === "WITHHELD" ? (
             <Line>
               CPD points per teacher:{" "}
               {data.pointsMean.status === "WITHHELD" ? (
@@ -642,8 +649,9 @@ export function CpdPanel({
               </div>
             ))}
             <p className="text-[10px] italic text-navy-3">
-              The three category counts overlap — a teacher earning in two classes is counted
-              in both — so they are three independent coverage rates and never a sum.
+              The three category counts overlap — a teacher earning in two classes is
+              counted in both — so they are three independent coverage rates and never a
+              sum.
             </p>
           </div>
         </div>
@@ -713,8 +721,8 @@ export function CpdPanel({
           </Line>
           <p className="text-[10px] text-navy-3">
             A school&apos;s own PLC target is the cadence it set itself — it is not the
-            national CPD requirement, and the two are never substituted for one another. Each
-            school is measured on its PLC-earned points alone.
+            national CPD requirement, and the two are never substituted for one another.
+            Each school is measured on its PLC-earned points alone.
           </p>
         </div>
 
@@ -722,21 +730,37 @@ export function CpdPanel({
         {isDemo(p) && data.ntcSchools < data.annualSchools ? (
           <p className="mt-3 text-[10.5px] italic text-navy-3">
             The demo NTC figures cover {formatCount(data.ntcSchools)} of{" "}
-            {formatCount(data.annualSchools)}{" "}
-            {pluralNoun(data.annualSchools, "school")} here; the rest are not sourced and
-            are shown as absent, never as zero.
+            {formatCount(data.annualSchools)} {pluralNoun(data.annualSchools, "school")}{" "}
+            here; the rest are not sourced and are shown as absent, never as zero.
           </p>
         ) : null}
       </div>
 
-      {/* small-ENTITY withholding (lib/oversight/suppression.ts) — the whole subtree is under the
-          threshold, so the per-teacher ALL figures above are withheld, not shown. Stated, never
-          silent, and never an apology for the rule. Only rendered when something was actually withheld. */}
-      {data.smallEntityWithheld ? (
+      {/* small-ENTITY withholding (lib/oversight/suppression.ts) — a per-teacher figure is withheld
+          when its OWN cut's roll is under the threshold, so the caveat is stated PER CUT: the sentence
+          must name the vintage it is true of, because the two rolls can straddle the threshold in
+          opposite directions (a 2-teacher term beside a 40-teacher year). Each line is derived from the
+          figure statuses themselves, so it never over-claims. Stated, never silent, never an apology. */}
+      {data.plcCoverage.status === "WITHHELD" ||
+      data.participation.status === "WITHHELD" ? (
         <p className="mt-4 border-t border-border-1 pt-3 text-[10.5px] italic text-navy-3">
-          Per-teacher CPD and PLC figures are withheld for this {tierNoun} — it has fewer than{" "}
-          {SMALL_CELL_THRESHOLD} teachers in total, and a per-teacher figure that small would point to
-          individuals. The figures are withheld, not zero; school counts and total points still show.
+          This term&apos;s per-teacher PLC figures are withheld for this {tierNoun} —
+          fewer than {SMALL_CELL_THRESHOLD} teachers are on roll this term, and a
+          per-teacher figure that small would point to individuals. They are withheld, not
+          zero.
+        </p>
+      ) : null}
+      {data.threshold.status === "WITHHELD" ||
+      data.thresholdRate.status === "WITHHELD" ||
+      data.pointsMean.status === "WITHHELD" ||
+      data.mandatoryCov.status === "WITHHELD" ||
+      data.specialisedCov.status === "WITHHELD" ||
+      data.recommendedCov.status === "WITHHELD" ? (
+        <p className="mt-4 border-t border-border-1 pt-3 text-[10.5px] italic text-navy-3">
+          This year&apos;s per-teacher CPD figures are withheld for this {tierNoun} —
+          fewer than {SMALL_CELL_THRESHOLD} teachers are on roll this year, and a
+          per-teacher figure that small would point to individuals. They are withheld, not
+          zero.
         </p>
       ) : null}
 

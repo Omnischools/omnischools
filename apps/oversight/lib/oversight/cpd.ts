@@ -221,11 +221,14 @@ export interface TeacherCpdPanel {
   /** The suppression caveat when the sex split is withheld as a small cell; `null` when it is not. */
   suppressionCaveat: string | null;
   /**
-   * True when the whole subtree has fewer than `SMALL_CELL_THRESHOLD` teachers, so the sex='ALL'
-   * per-teacher figures above (PLC coverage, participation, points mean, the category coverages, and
-   * the CPD-compliance count + rate) are returned `WITHHELD` rather than shown — a per-teacher figure
-   * at that size points at individuals. Drives the panel's small-entity caveat line. Inert for any
-   * normal district/region/national scope, where the subtree headcount is far above the threshold.
+   * True when at least one sex='ALL' per-teacher figure was actually `WITHHELD` for being a small
+   * cell — on EITHER period cut. The two cuts are gated independently: the TERM figures (PLC coverage,
+   * participation) on the TERM roll, the ANNUAL figures (points mean, the category coverages, the
+   * CPD-compliance count + rate) on the ANNUAL roll — so a subtree small in only one cut has only that
+   * cut's figures withheld, and this flag is still true. A figure already `ABSENT` is never counted
+   * (a data-absence is not a withholding). The panel keys its PER-CUT caveat lines off the figure
+   * statuses themselves, so the sentence always names the cut it is true of. Inert for any normal
+   * district/region/national scope, where both rolls are far above the threshold.
    */
   smallEntityWithheld: boolean;
 }
@@ -297,7 +300,8 @@ function ntcRate(
   if (nonNullRows === 0 || numerator === null) return { status: "ABSENT" };
   if (denominator === null || denominator === 0) return { status: "ABSENT" };
   const rate = numerator / denominator;
-  if (provenance === "DEMO") return { status: "DEMO", rate, num: numerator, den: denominator };
+  if (provenance === "DEMO")
+    return { status: "DEMO", rate, num: numerator, den: denominator };
   return {
     status: numerator === 0 ? "REAL_ZERO" : "MEASURED",
     rate,
@@ -472,7 +476,8 @@ export async function getTeacherCpd(
 
       // Neither cut has a row the officer can see → nothing to state. `unavailable`, not an empty
       // panel of zeroes (the `Reading` precedent: the surface shows its own fail-soft note).
-      if (annualAll === undefined && termAll === undefined) return unavailable<TeacherCpdPanel>();
+      if (annualAll === undefined && termAll === undefined)
+        return unavailable<TeacherCpdPanel>();
 
       /* ── C5: the ONE provenance resolution, propagated from here on ─────────────────────────── */
       const ntcExtractRows = count(annualAll?.ntc_extract_rows);
@@ -487,7 +492,8 @@ export async function getTeacherCpd(
       // requires ONE decision for both sub-sections. A NULL denominator fails CLOSED inside the module.
       const headcountFor = (sex: string): number | null => {
         const annual = annualBySex.get(sex);
-        const fromAnnual = annual && count(annual.headcount_rows) > 0 ? num(annual.headcount) : null;
+        const fromAnnual =
+          annual && count(annual.headcount_rows) > 0 ? num(annual.headcount) : null;
         if (fromAnnual !== null) return fromAnnual;
         const term = termBySex.get(sex);
         return term && count(term.headcount_rows) > 0 ? num(term.headcount) : null;
@@ -516,11 +522,14 @@ export async function getTeacherCpd(
        * records whether anything was actually withheld, so the surface shows its caveat only when it bites.
        */
       const annualAllHeadcount =
-        annualAll && count(annualAll.headcount_rows) > 0 ? num(annualAll.headcount) : null;
+        annualAll && count(annualAll.headcount_rows) > 0
+          ? num(annualAll.headcount)
+          : null;
       const termAllHeadcount =
         termAll && count(termAll.headcount_rows) > 0 ? num(termAll.headcount) : null;
       const annualSmall =
-        annualAllHeadcount !== null && entityHeadcountDisclosesIndividual(annualAllHeadcount);
+        annualAllHeadcount !== null &&
+        entityHeadcountDisclosesIndividual(annualAllHeadcount);
       const termSmall =
         termAllHeadcount !== null && entityHeadcountDisclosesIndividual(termAllHeadcount);
       let anySmallEntityWithheld = false;
@@ -530,6 +539,10 @@ export async function getTeacherCpd(
       ): T => {
         if (!entitySmall || figure.status === "ABSENT") return figure;
         anySmallEntityWithheld = true;
+        // ⚠ REPLACE, never spread. Returning a bare `{ status: "WITHHELD" }` DROPS `num`/`den`/`rate`/
+        // `bySex` — that payload drop is the suppression. A `{ ...figure, status: "WITHHELD" }` would
+        // re-expose the numerator/denominator to the surface's `?? 0` fallbacks and tooltip builders
+        // and leak the very "N of M" the rule withholds.
         return { status: "WITHHELD" } as T;
       };
 
@@ -664,7 +677,11 @@ export async function getTeacherCpd(
       const mandatorySum = annualAll ? num(annualAll.mandatory) : null;
       const specialisedSum = annualAll ? num(annualAll.specialised) : null;
       const recommendedSum = annualAll ? num(annualAll.recommended) : null;
-      const mandatory = ntcValue(mandatorySum, count(annualAll?.mandatory_rows), ntcProvenance);
+      const mandatory = ntcValue(
+        mandatorySum,
+        count(annualAll?.mandatory_rows),
+        ntcProvenance,
+      );
       const specialised = ntcValue(
         specialisedSum,
         count(annualAll?.specialised_rows),
