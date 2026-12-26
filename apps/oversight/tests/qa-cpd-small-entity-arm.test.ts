@@ -897,9 +897,7 @@ describe("the rule is keyed on the ROW's own denominator at every tier", () => {
     expect(markup).toContain("85.1%");
     expect(markup).toContain("56.6%");
     // The district row publishes even though FOUR of its own schools are withheld one tier down.
-    expect(markup).toContain(
-      `${D.threshold} of ${D.annualHeadcount}`.replace("555", "555"),
-    );
+    expect(markup).toContain(`${D.threshold} of ${D.annualHeadcount}`);
   });
 
   it("a REGION child of the national tier is published for the same reason (AC-14)", async () => {
