@@ -593,6 +593,7 @@ const ALL_ABSENT: TeacherCpdPanel = {
   ntcSchools: 0,
   termAvailable: false,
   suppressionCaveat: null,
+  smallEntityWithheld: false,
 };
 
 describe("a wholly-ABSENT panel prints no zero anywhere (AC-11)", () => {

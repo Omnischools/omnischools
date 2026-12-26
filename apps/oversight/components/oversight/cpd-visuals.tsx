@@ -10,6 +10,7 @@ import type {
 import { Absent, Panel } from "./primitives";
 import { formatCount, formatRatio, formatRatioPercent } from "./kpi-card";
 import { pluralNoun } from "./tier-chrome";
+import { SMALL_CELL_THRESHOLD, SMALL_ENTITY_DISCLOSURE_TITLE } from "@/lib/oversight/suppression";
 import { DEMO_CHIP_TOOLTIP, isDemo } from "./cpd-tone";
 
 /**
@@ -76,6 +77,9 @@ export function renderCpdStatus(
     absentTitle?: string;
   },
 ): ReactNode {
+  // WITHHELD — the small-ENTITY disclosure state. A muted em-dash, like an absence, but with the
+  // privacy title: the figure exists and is withheld (never a 0), distinct from "we have no data".
+  if (status === "WITHHELD") return <Absent title={SMALL_ENTITY_DISCLOSURE_TITLE} />;
   // STATE 3 — ABSENT. The muted em-dash with its own title. Never a 0, never a 0%.
   if (status === "ABSENT") return <Absent title={absentTitle ?? ABSENT_NTC_TITLE} />;
   // STATE 2 — a REAL ZERO. A fact, so neutral navy: not styled green, not styled terra.
@@ -370,10 +374,14 @@ export function CpdPanel({
 
         {/* A2 — PLC coverage: Σteachers_in_plc ÷ Σteacher_headcount. SEXED (parity). */}
         <div className="mt-3">
-          {data.plcCoverage.status === "ABSENT" ? (
+          {data.plcCoverage.status === "ABSENT" || data.plcCoverage.status === "WITHHELD" ? (
             <Line>
               Teachers taking part in a PLC:{" "}
-              <Absent title="No PLC data for this term" />
+              {data.plcCoverage.status === "WITHHELD" ? (
+                <Absent title={SMALL_ENTITY_DISCLOSURE_TITLE} />
+              ) : (
+                <Absent title="No PLC data for this term" />
+              )}
             </Line>
           ) : (
             <PlcProgressBar
@@ -487,9 +495,14 @@ export function CpdPanel({
 
         {/* B1 — the headline mean. Denominator is cpd_points_teacher_count, NOT headcount (AC-14). */}
         <div className="mt-3">
-          {data.pointsMean.status === "ABSENT" ? (
+          {data.pointsMean.status === "ABSENT" || data.pointsMean.status === "WITHHELD" ? (
             <Line>
-              CPD points per teacher: <Absent title={ABSENT_NTC_TITLE} />
+              CPD points per teacher:{" "}
+              {data.pointsMean.status === "WITHHELD" ? (
+                <Absent title={SMALL_ENTITY_DISCLOSURE_TITLE} />
+              ) : (
+                <Absent title={ABSENT_NTC_TITLE} />
+              )}
             </Line>
           ) : (
             <>
@@ -596,9 +609,14 @@ export function CpdPanel({
             ).map(([label, cov]) => (
               <div key={label}>
                 <p className="text-[11.5px] text-navy">
-                  {cov.status === "ABSENT" ? (
+                  {cov.status === "ABSENT" || cov.status === "WITHHELD" ? (
                     <>
-                      {label} points earned by: <Absent title={ABSENT_NTC_TITLE} />
+                      {label} points earned by:{" "}
+                      {cov.status === "WITHHELD" ? (
+                        <Absent title={SMALL_ENTITY_DISCLOSURE_TITLE} />
+                      ) : (
+                        <Absent title={ABSENT_NTC_TITLE} />
+                      )}
                     </>
                   ) : (
                     renderCpdStatus(cov.status, {
@@ -641,7 +659,8 @@ export function CpdPanel({
               provenance: p,
             })}
           </Line>
-          {data.thresholdRate.status === "ABSENT" ? null : (
+          {data.thresholdRate.status === "ABSENT" ||
+          data.thresholdRate.status === "WITHHELD" ? null : (
             <p className="mt-1 text-[11.5px] text-navy">
               {renderCpdStatus(data.thresholdRate.status, {
                 text: `${pctText(data.thresholdRate.rate ?? 0)} of teachers on roll`,
@@ -709,6 +728,17 @@ export function CpdPanel({
           </p>
         ) : null}
       </div>
+
+      {/* small-ENTITY withholding (lib/oversight/suppression.ts) — the whole subtree is under the
+          threshold, so the per-teacher ALL figures above are withheld, not shown. Stated, never
+          silent, and never an apology for the rule. Only rendered when something was actually withheld. */}
+      {data.smallEntityWithheld ? (
+        <p className="mt-4 border-t border-border-1 pt-3 text-[10.5px] italic text-navy-3">
+          Per-teacher CPD and PLC figures are withheld for this {tierNoun} — it has fewer than{" "}
+          {SMALL_CELL_THRESHOLD} teachers in total, and a per-teacher figure that small would point to
+          individuals. The figures are withheld, not zero; school counts and total points still show.
+        </p>
+      ) : null}
 
       {/* small-cell suppression (lib/oversight/suppression.ts) — stated, never silent */}
       {data.suppressionCaveat !== null ? (

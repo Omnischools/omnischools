@@ -3,6 +3,7 @@ import { rowsOf, withJurisdiction, type JurisdictionScope } from "@/lib/db/rls";
 import { ok, unavailable, type Reading } from "./reading";
 import {
   applySexedStaffSuppression,
+  entityHeadcountDisclosesIndividual,
   sexedStaffDisclosureDecision,
   suppressionCaveat,
   type Sex,
@@ -110,8 +111,15 @@ import {
  * re-read on byte-identical ETL output is byte-identical (AC-25).
  */
 
-/** The four display states (C10/C11). `DEMO` is state 4 — a figure the NTC stand-in supplied. */
-export type CpdStatus = "MEASURED" | "REAL_ZERO" | "ABSENT" | "DEMO";
+/**
+ * The display states (C10/C11). `DEMO` is state 4 — a figure the NTC stand-in supplied. `WITHHELD`
+ * is the small-ENTITY disclosure state: a sex='ALL' per-teacher figure (a count, or a rate on a
+ * teacher-headcount denominator) that exists but is withheld because the whole subtree has fewer
+ * than `SMALL_CELL_THRESHOLD` teachers, so the figure would point at individuals (suppression.ts's
+ * owner-answered policy). It is NOT `ABSENT` — the surface must tell "withheld for privacy" from
+ * "we have no data" — and it is never a zero.
+ */
+export type CpdStatus = "MEASURED" | "REAL_ZERO" | "ABSENT" | "DEMO" | "WITHHELD";
 
 /** Where the NTC-sourced half of the picture came from (C5). Resolved ONCE, propagated everywhere. */
 export type NtcProvenance = "DEMO" | "LIVE" | "ABSENT";
@@ -212,6 +220,14 @@ export interface TeacherCpdPanel {
   termAvailable: boolean;
   /** The suppression caveat when the sex split is withheld as a small cell; `null` when it is not. */
   suppressionCaveat: string | null;
+  /**
+   * True when the whole subtree has fewer than `SMALL_CELL_THRESHOLD` teachers, so the sex='ALL'
+   * per-teacher figures above (PLC coverage, participation, points mean, the category coverages, and
+   * the CPD-compliance count + rate) are returned `WITHHELD` rather than shown — a per-teacher figure
+   * at that size points at individuals. Drives the panel's small-entity caveat line. Inert for any
+   * normal district/region/national scope, where the subtree headcount is far above the threshold.
+   */
+  smallEntityWithheld: boolean;
 }
 
 /* ─────────────────────────────── row readers (no coalesce on an NTC column) ─────────────────────── */
@@ -484,6 +500,40 @@ export async function getTeacherCpd(
       const decision = sexedStaffDisclosureDecision(denominators);
 
       /**
+       * SMALL-ENTITY (sex='ALL') WITHHOLDING — the complement of the sexed suppression above, for the
+       * owner-answered policy in suppression.ts. A sex='ALL' PER-TEACHER figure is attributable to
+       * individuals when the entity's own teacher headcount FOR THAT CUT is below `SMALL_CELL_THRESHOLD`,
+       * so it is returned `WITHHELD`. The two cuts are gated SEPARATELY on their OWN denominator — a TERM
+       * roll of 2 must withhold the TERM figures even where the ANNUAL roll is 40, and vice versa, or the
+       * panel would disclose "1 of 2 teachers take part in a PLC" that the breakdown table withholds:
+       *   · TERM figures   (plcCoverage, participation)              → the TERM teacher_headcount
+       *   · ANNUAL figures  (pointsMean, the three covs, threshold±rate) → the ANNUAL teacher_headcount
+       * A NULL / unknown headcount is NOT withheld here: the figure's own `ABSENT` state already reports
+       * "we have no data", which must never be relabelled "withheld for privacy" (Kofi AC-7), so the gate
+       * fires only on a KNOWN headcount below the threshold. `withholdSmall` is applied at the return site
+       * to exactly these per-teacher figures (never to the school-count figures, the statutory scalars, or
+       * the points-total sums). A figure already `ABSENT` stays absent, and `anySmallEntityWithheld`
+       * records whether anything was actually withheld, so the surface shows its caveat only when it bites.
+       */
+      const annualAllHeadcount =
+        annualAll && count(annualAll.headcount_rows) > 0 ? num(annualAll.headcount) : null;
+      const termAllHeadcount =
+        termAll && count(termAll.headcount_rows) > 0 ? num(termAll.headcount) : null;
+      const annualSmall =
+        annualAllHeadcount !== null && entityHeadcountDisclosesIndividual(annualAllHeadcount);
+      const termSmall =
+        termAllHeadcount !== null && entityHeadcountDisclosesIndividual(termAllHeadcount);
+      let anySmallEntityWithheld = false;
+      const withholdSmall = <T extends StatusValue | StatusRate>(
+        figure: T,
+        entitySmall: boolean,
+      ): T => {
+        if (!entitySmall || figure.status === "ABSENT") return figure;
+        anySmallEntityWithheld = true;
+        return { status: "WITHHELD" } as T;
+      };
+
+      /**
        * The sexed metrics, as rows the suppression module can blank. Pairs rather than rates, so a
        * suppressed cell loses the INPUTS too (a published numerator beside a published total is the
        * complement the rule exists to withhold).
@@ -693,10 +743,14 @@ export async function getTeacherCpd(
       return ok({
         ntcProvenance,
         schoolsRunning,
-        plcCoverage,
-        participation,
+        // Per-teacher sex='ALL' figures: withheld on their OWN cut's headcount when it is a small cell.
+        // TERM figures gate on the TERM roll; ANNUAL figures on the ANNUAL roll (see above).
+        plcCoverage: withholdSmall(plcCoverage, termSmall),
+        participation: withholdSmall(participation, termSmall),
+        // Session coverage is sessions held ÷ expected — about cadence, not individual teachers — so it
+        // is NOT a per-teacher figure and is left shown.
         sessionCoverage,
-        pointsMean,
+        pointsMean: withholdSmall(pointsMean, annualSmall),
         pointsTotal: ntcValue(pointsTotalSum, pointsTotalRows, ntcProvenance),
         /**
          * C8's real subset, read STRAIGHT off its own column — Σ`plc_earned_points_total`, never a
@@ -714,23 +768,28 @@ export async function getTeacherCpd(
         mandatory,
         specialised,
         recommended,
-        mandatoryCov: covRate("mandatoryCov", "mandatory_teachers", "mandatory_teachers_rows"),
-        specialisedCov: covRate(
-          "specialisedCov",
-          "specialised_teachers",
-          "specialised_teachers_rows",
+        mandatoryCov: withholdSmall(
+          covRate("mandatoryCov", "mandatory_teachers", "mandatory_teachers_rows"),
+          annualSmall,
         ),
-        recommendedCov: covRate(
-          "recommendedCov",
-          "recommended_teachers",
-          "recommended_teachers_rows",
+        specialisedCov: withholdSmall(
+          covRate("specialisedCov", "specialised_teachers", "specialised_teachers_rows"),
+          annualSmall,
         ),
-        threshold: ntcValue(
-          annualAll ? num(annualAll.threshold) : null,
-          count(annualAll?.threshold_rows),
-          ntcProvenance,
+        recommendedCov: withholdSmall(
+          covRate("recommendedCov", "recommended_teachers", "recommended_teachers_rows"),
+          annualSmall,
         ),
-        thresholdRate,
+        // "N of M teachers met the national CPD requirement" — the owner's stated concern — and its rate.
+        threshold: withholdSmall(
+          ntcValue(
+            annualAll ? num(annualAll.threshold) : null,
+            count(annualAll?.threshold_rows),
+            ntcProvenance,
+          ),
+          annualSmall,
+        ),
+        thresholdRate: withholdSmall(thresholdRate, annualSmall),
         categoriesReconcile,
         ntcCpdTarget: singleTarget("ntc_target_values", "ntc_target"),
         annualPlcTarget: singleTarget("plc_target_values", "plc_target"),
@@ -740,6 +799,7 @@ export async function getTeacherCpd(
         ntcSchools: ntcRows,
         termAvailable: termAll !== undefined,
         suppressionCaveat: suppressionCaveat(decision),
+        smallEntityWithheld: anySmallEntityWithheld,
       });
     });
   } catch {
