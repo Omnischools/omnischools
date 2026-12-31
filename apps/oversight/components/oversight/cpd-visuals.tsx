@@ -499,6 +499,19 @@ export function CpdPanel({
           </p>
         ) : null}
 
+        {/* R-F4 — THE STATUTORY CONSTANT, STATED STANDALONE (CPD-SMALL-SCHOOL-DIFFERENCING-RULING).
+            `ntcCpdTarget` is a NATIONAL statutory constant (the reader surfaces it only when the whole
+            subtree agrees on one value), so it discloses nothing about any individual and is NEVER
+            withheld. Spoken standalone here — not only inside the per-teacher sentences below — so a
+            fully-withheld small-entity panel still states the national requirement. `annualPlcTarget`
+            is a per-SCHOOL scalar and is deliberately NOT surfaced here (it stays inside B4's count). */}
+        {target === null ? null : (
+          <p className="mt-1 text-[11px] text-navy">
+            National CPD requirement:{" "}
+            <span className="font-mono">{formatPoints(target)} pts</span> a year.
+          </p>
+        )}
+
         {/* B1 — the headline mean. Denominator is cpd_points_teacher_count, NOT headcount (AC-14). */}
         <div className="mt-3">
           {data.pointsMean.status === "ABSENT" ||
