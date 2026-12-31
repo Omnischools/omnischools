@@ -227,8 +227,10 @@ export interface TeacherCpdPanel {
    * CPD-compliance count + rate) on the ANNUAL roll — so a subtree small in only one cut has only that
    * cut's figures withheld, and this flag is still true. A figure already `ABSENT` is never counted
    * (a data-absence is not a withholding). The panel keys its PER-CUT caveat lines off the figure
-   * statuses themselves, so the sentence always names the cut it is true of. Inert for any normal
-   * district/region/national scope, where both rolls are far above the threshold.
+   * statuses themselves, so the sentence always names the cut it is true of. For a normal
+   * district/region/national scope both rolls are far above the threshold — EXCEPT that R-B' can set
+   * this true at a large roll when few teachers EARNED any CPD (the points-mean divisor is a small
+   * cell), and R-B sets it true at a singleton (headcount == 1) scope via the withheld points sums.
    */
   smallEntityWithheld: boolean;
 }
@@ -583,6 +585,25 @@ export async function getTeacherCpd(
         earnersAll !== null && entityHeadcountDisclosesIndividual(earnersAll);
 
       /**
+       * R-B'.1 — THE EARNER DIVISOR IS COMPLEMENTARY (CPD-SMALL-SCHOOL-DIFFERENCING-RULING R-B'.1,
+       * Quinn F2). R-B''s headcount gate is complementary (either sex small → both sexes drop, via
+       * `sexedStaffDisclosureDecision`), but its EARNER gate would fire unilaterally — and withholding
+       * the women's mean while publishing the men's AND the parent earner divisor narrows the withheld
+       * small group's mean to a tiny candidate set, the same shape the sexed rule stops ("not optional").
+       * So the earner gate is made complementary TOO: if EITHER sex's own earner count is a KNOWN value in
+       * the disclosive band `0 < earn < threshold`, the WHOLE split is dropped (the parent stays). A
+       * NULL/zero earner count for a sex is ABSENT, not withheld — its sub-figure is already absent and no
+       * small published cell exists to protect — so it does NOT by itself trigger the complementary drop.
+       */
+      const sexEarnerDisclosive = (sex: string): boolean => {
+        const row = annualBySex.get(sex);
+        const earn = row ? num(row.points_teachers) : null;
+        return earn !== null && earn > 0 && entityHeadcountDisclosesIndividual(earn);
+      };
+      const pointsMeanSplitDiscloses =
+        sexEarnerDisclosive("MALE") || sexEarnerDisclosive("FEMALE");
+
+      /**
        * The sexed metrics, as rows the suppression module can blank. Pairs rather than rates, so a
        * suppressed cell loses the INPUTS too (a published numerator beside a published total is the
        * complement the rule exists to withhold).
@@ -678,25 +699,18 @@ export async function getTeacherCpd(
       const headcount = annualAll ? (num(annualAll.headcount) ?? 0) : 0;
       const pointsTotalSum = annualAll ? num(annualAll.points_total) : null;
       const pointsTotalRows = count(annualAll?.points_total_rows);
-      const pointsMean = withParity(
-        ntcRate(
-          pointsTotalSum,
-          pointsTotalRows,
-          annualAll ? num(annualAll.points_teachers) : null,
-          ntcProvenance,
-        ),
+      const pointsMeanBase = withParity(
+        ntcRate(pointsTotalSum, pointsTotalRows, earnersAll, ntcProvenance),
         "pointsMean",
-        // R-B': each sexed sub-figure is withheld when THAT sex's own earner count (`p.den`, the sex's
-        // `cpd_points_teacher_count`) is a small cell — independent of that sex's headcount — AFTER the
-        // ABSENT check, so a zero/NULL earner count stays ABSENT and is never relabelled a withholding.
-        (p) => {
-          const r = ntcRate(p.num, p.rows, p.den, ntcProvenance);
-          if (r.status === "ABSENT") return r;
-          if (p.den !== null && entityHeadcountDisclosesIndividual(p.den))
-            return { status: "WITHHELD" } as StatusRate;
-          return r;
-        },
+        (p) => ntcRate(p.num, p.rows, p.den, ntcProvenance),
       );
+      // R-B'.1: drop the WHOLE split (keep the parent) when either sex's earner count is a known 1..4.
+      // Omitting `bySex` is the complementary withholding — the surface then renders no parity row, so no
+      // published sex figure can narrow the withheld one. The parent mean is still subject to its own
+      // R-B' divisor gate and the #403 headcount gate at the return site below.
+      const pointsMean: StatusRate = pointsMeanSplitDiscloses
+        ? { ...pointsMeanBase, bySex: undefined }
+        : pointsMeanBase;
       const thresholdRate = withParity(
         ntcRate(
           annualAll ? num(annualAll.threshold) : null,

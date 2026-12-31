@@ -763,9 +763,13 @@ export function CpdPanel({
           zero.
         </p>
       ) : null}
+      {/* The <5-ON-ROLL caveat is keyed on the figures gated by the ANNUAL headcount roll —
+          threshold, its rate, and the three category coverages (all divide by teacher_headcount). It is
+          deliberately NOT keyed on pointsMean: pointsMean can be withheld for a small EARNER divisor at
+          a large roll (R-B'), where "fewer than 5 teachers are on roll" would be FALSE beside a
+          published "1 of 40 teachers met …" line (Quinn F1). That cause gets its own honest line below. */}
       {data.threshold.status === "WITHHELD" ||
       data.thresholdRate.status === "WITHHELD" ||
-      data.pointsMean.status === "WITHHELD" ||
       data.mandatoryCov.status === "WITHHELD" ||
       data.specialisedCov.status === "WITHHELD" ||
       data.recommendedCov.status === "WITHHELD" ? (
@@ -774,6 +778,18 @@ export function CpdPanel({
           fewer than {SMALL_CELL_THRESHOLD} teachers are on roll this year, and a
           per-teacher figure that small would point to individuals. They are withheld, not
           zero.
+        </p>
+      ) : null}
+      {/* R-B' — the CPD-points MEAN withheld because its OWN divisor (the teachers who earned any CPD) is
+          a small cell, at a roll that is NOT itself small. A separate, truthful sentence: the reason is
+          the earner count, never the roll. At a small roll the line above already covers it (headcount
+          < threshold), so this one is gated on a roll AT or ABOVE the threshold to avoid saying it twice. */}
+      {data.pointsMean.status === "WITHHELD" &&
+      data.headcount >= SMALL_CELL_THRESHOLD ? (
+        <p className="mt-4 border-t border-border-1 pt-3 text-[10.5px] italic text-navy-3">
+          The CPD-points mean is withheld for this {tierNoun} — fewer than{" "}
+          {SMALL_CELL_THRESHOLD} teachers here earned any CPD this year, so a mean over so
+          few would point to individuals. It is withheld, not zero.
         </p>
       ) : null}
 
