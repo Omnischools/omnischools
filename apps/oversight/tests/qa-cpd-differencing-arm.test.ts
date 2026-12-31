@@ -102,6 +102,12 @@ const SEX_ANNUAL = "20000000-0000-4000-8000-00000000e211";
 const SEX_ABSENT_ANNUAL = "20000000-0000-4000-8000-00000000e212";
 /** R-B'.1 · 20/20 on roll, both sexes' earners ≥5 (10 vs 12) — the split publishes (AC-29). */
 const SEX_OK_ANNUAL = "20000000-0000-4000-8000-00000000e213";
+/**
+ * R-B'.1 · the MIRROR of SEX_ANNUAL: the MEN's earner count is the small cell (3) and the WOMEN's is
+ * large (25). "EITHER sex" is a two-sided predicate (AC-29), and a gate that checked only one sex
+ * would pass every other test in this file — so the mirror is its own fixture.
+ */
+const SEX_M_ANNUAL = "20000000-0000-4000-8000-00000000e214";
 
 const PERIODS = [
   DIFF_TERM,
@@ -123,6 +129,7 @@ const PERIODS = [
   SEX_ANNUAL,
   SEX_ABSENT_ANNUAL,
   SEX_OK_ANNUAL,
+  SEX_M_ANNUAL,
 ];
 
 const BIG = { id: JUR.schoolPublicNoConsent, name: "Amenfiman SHS" } as const;
@@ -248,7 +255,8 @@ beforeAll(async () => {
       (${E30_ANNUAL}::uuid,    '1995/96', null, 'ANNUAL', false),
       (${SEX_ANNUAL}::uuid,    '1994/95', null, 'ANNUAL', false),
       (${SEX_ABSENT_ANNUAL}::uuid, '1993/94', null, 'ANNUAL', false),
-      (${SEX_OK_ANNUAL}::uuid, '1992/93', null, 'ANNUAL', false)
+      (${SEX_OK_ANNUAL}::uuid, '1992/93', null, 'ANNUAL', false),
+      (${SEX_M_ANNUAL}::uuid,  '1991/92', null, 'ANNUAL', false)
   `;
 
   /* R-A · the lone-withheld district: 3 teachers at SMALL, everyone else ≥5, on BOTH cuts. */
@@ -422,6 +430,43 @@ beforeAll(async () => {
     recommended: 40,
     plcEarned: 150,
     plcEarnedTeachers: 10,
+    sex: "FEMALE",
+  });
+
+  /* R-B'.1 · the MIRROR: the MEN are the small earner cell (3), the women are large (25). */
+  await plantAnnual(SEX_M_ANNUAL, SMALL.id, {
+    hc: 40,
+    thr: 20,
+    total: 600,
+    teachers: 28,
+    mandatory: 300,
+    specialised: 200,
+    recommended: 100,
+    plcEarned: 400,
+    plcEarnedTeachers: 28,
+  });
+  await plantAnnual(SEX_M_ANNUAL, SMALL.id, {
+    hc: 20,
+    thr: 10,
+    total: 100,
+    teachers: 3,
+    mandatory: 50,
+    specialised: 30,
+    recommended: 20,
+    plcEarned: 60,
+    plcEarnedTeachers: 3,
+    sex: "MALE",
+  });
+  await plantAnnual(SEX_M_ANNUAL, SMALL.id, {
+    hc: 20,
+    thr: 10,
+    total: 500,
+    teachers: 25,
+    mandatory: 250,
+    specialised: 170,
+    recommended: 80,
+    plcEarned: 340,
+    plcEarnedTeachers: 25,
     sex: "FEMALE",
   });
 });
@@ -960,6 +1005,10 @@ describe("R-B · a sum over exactly one teacher IS that teacher's record", () =>
     expect(markup).toContain(SMALL_ENTITY_DISCLOSURE_TITLE);
     expect(markup).toContain("withheld, not zero");
     expect(markup).toContain("per-teacher CPD figures are withheld");
+    // ⚠ ONE reason, not two: at a <5 ROLL the roll sentence is the true one, so R-B''s EARNER sentence
+    // must NOT also appear (the two caveats are mutually exclusive on the headcount — Quinn F1 fix).
+    expect(markup).not.toContain("The CPD-points mean is withheld");
+    expect(markup).toContain(`fewer than ${SMALL_CELL_THRESHOLD} teachers are on roll this year`);
     // The privacy sentence is the one that says the figure EXISTS; the NTC absence must not appear
     // on this panel at all, because every NTC column here IS sourced.
     expect(markup).not.toContain(ABSENT_NTC_TITLE);
@@ -1020,6 +1069,13 @@ describe("R-B' · pointsMean is withheld when its OWN divisor is a small cell", 
     expect(markup).not.toContain(
       `fewer than ${SMALL_CELL_THRESHOLD} teachers are on roll this year`,
     );
+    // …and the withholding is STATED, with its true reason — the EARNER count, not the roll. (Deleting
+    // every caveat would also satisfy the assertion above; this one makes that fix inadmissible.)
+    expect(markup).toContain("The CPD-points mean is withheld for this district");
+    expect(markup).toContain(
+      `fewer than ${SMALL_CELL_THRESHOLD} teachers here earned any CPD this year`,
+    );
+    expect(markup).toContain("withheld, not zero");
   });
 
   it("40 on roll, 30 earners: pointsMean publishes normally (AC-18)", async () => {
@@ -1078,6 +1134,36 @@ describe("R-B' · pointsMean is withheld when its OWN divisor is a small cell", 
     expect(markup).not.toContain("33.33");
     expect(markup).not.toMatch(/A gap of [\d.]+ CPD points/);
     // The parent mean is still stated with its own 28-earner divisor (not withheld).
+    expect(markup).toContain("averaged over the 28 teachers");
+    // ⚠ THE WHOLE pointsMean PARITY ROW IS GONE — so no MEN's figure is on screen to difference the
+    // women's out of the parent (the point of the complementary rule). Asserted on the row's own label,
+    // because "20 pts" is also R-F4's statutory constant and would mask a leaked men's mean.
+    expect(markup).not.toContain("mean CPD points against men");
+    // …while the HEADCOUNT-gated parity rows beside it still render: the drop is scoped to the one
+    // figure with a subpopulation divisor, not a blanket loss of the sex split (AC-21/AC-30).
+    expect(markup).toContain("Women against men meeting the national CPD requirement");
+    /**
+     * ⚠ QUINN F5 — OPEN (recorded, not a ruling violation). R-B'.1's drop is SILENT: nothing on the
+     * panel says the split was withheld, and `smallEntityWithheld` stays false, because the drop is an
+     * OMISSION of `bySex` rather than a `WITHHELD` status. The sexed HEADCOUNT rule states itself
+     * (`suppressionCaveat`), and `suppression.ts` keeps a suppressed sex row precisely so a surface
+     * never "silently drops a row, which would read as 'no female teachers'". ACs 28-30 do not require
+     * a sentence, so this is characterised, not failed — flip these two lines if Kofi adds the caveat.
+     */
+    expect(panel.smallEntityWithheld).toBe(false);
+    expect(panel.suppressionCaveat).toBeNull();
+  });
+
+  it("the gate is TWO-SIDED: a small MEN's earner count drops the split too (AC-29)", async () => {
+    // The mirror of the case above. `sexEarnerDisclosive` is applied to BOTH sexes; a one-sided gate
+    // passes every other test in this file, so this fixture is the only thing that catches it.
+    const panel = okValue(await getTeacherCpd(districtScope, null, SEX_M_ANNUAL));
+    expect(panel.pointsMean.status).toBe("DEMO");
+    expect(panel.pointsMean.den).toBe(28);
+    expect(panel.pointsMean.bySex).toBeUndefined();
+    const markup = renderPanel(panel);
+    expect(markup).not.toContain("mean CPD points against men");
+    // 500 ÷ 25 = 20.0 — the published WOMEN's mean that would have narrowed the men's 3-person cell.
     expect(markup).toContain("averaged over the 28 teachers");
   });
 
