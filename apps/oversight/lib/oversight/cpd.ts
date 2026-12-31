@@ -196,7 +196,11 @@ export interface TeacherCpdPanel {
   threshold: StatusValue;
   /** Σteachers_meeting_cpd_threshold ÷ Σteacher_headcount (AC-14). Sexed. */
   thresholdRate: StatusRate;
-  /** True only when all three categories are populated AND they sum to the total (C8/AC-9). */
+  /**
+   * True only when all three categories are populated, they sum to the total (C8/AC-9), AND the sums
+   * are displayable — false at headcount == 1, where R-B withholds the category sums so the "M + S + R
+   * = total" caption must not re-expose them.
+   */
   categoriesReconcile: boolean;
   /** The stated statutory threshold ("(20 pts)"). `null` when the subtree does not agree on one. */
   ntcCpdTarget: number | null;

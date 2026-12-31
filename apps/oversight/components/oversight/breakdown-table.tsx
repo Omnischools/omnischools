@@ -358,7 +358,10 @@ export function BreakdownTable({
    * data", NEVER a 0 (C17); a measured 0% (teachers on roll but none in a PLC) is a real zero and
    * renders as "0.0%", visibly distinct from the absence.
    */
-  const plcCoverageCell = (row: BreakdownRow, bold?: boolean, omitPair?: boolean) => {
+  const plcCoverageCell = (
+    row: BreakdownRow,
+    { bold, omitPair }: { bold?: boolean; omitPair?: boolean } = {},
+  ) => {
     if (row.plcCoverage === null) return <Absent title="No PLC data" />;
     // SMALL-ENTITY WITHHOLDING — a named school with fewer than SMALL_CELL_THRESHOLD teachers makes
     // "N of M teachers take part in a PLC" individually attributable (suppression.ts's owner policy).
@@ -403,7 +406,10 @@ export function BreakdownTable({
    * prevent. The chip is the ONE `ntcProvenance` the reader resolved, so LIVE removes it with no other
    * change. The total row's figure is the re-derived tier rate (Σ÷Σ), never an average of the cells.
    */
-  const cpdComplianceCell = (row: BreakdownRow, bold?: boolean, omitPair?: boolean) => {
+  const cpdComplianceCell = (
+    row: BreakdownRow,
+    { bold, omitPair }: { bold?: boolean; omitPair?: boolean } = {},
+  ) => {
     // Fail CLOSED when the CPD read failed: the breakdown's threshold rows can outlive that failure, so
     // without a resolved provenance a printed figure would claim "measured" by omitting the chip (C6).
     if (ntcProvenance === null)
@@ -599,10 +605,10 @@ export function BreakdownTable({
                 <td className={cn(TD, "text-center")}>{ptrCell(row)}</td>
                 <td className={cn(TD, "text-center")}>{vacancyCell(row)}</td>
                 <td className={cn(TD, "text-center")}>
-                  {plcCoverageCell(row, false, suppressPlcCovPairs)}
+                  {plcCoverageCell(row, { omitPair: suppressPlcCovPairs })}
                 </td>
                 <td className={cn(TD, "text-center")}>
-                  {cpdComplianceCell(row, false, suppressCpdPairs)}
+                  {cpdComplianceCell(row, { omitPair: suppressCpdPairs })}
                 </td>
                 <td className={cn(TD, "text-center")}>{candidatesCell(row)}</td>
               </tr>
@@ -647,10 +653,10 @@ export function BreakdownTable({
                 <td className={cn(TD, "text-center")}>{ptrCell(unattributed)}</td>
                 <td className={cn(TD, "text-center")}>{vacancyCell(unattributed)}</td>
                 <td className={cn(TD, "text-center")}>
-                  {plcCoverageCell(unattributed, false, suppressPlcCovPairs)}
+                  {plcCoverageCell(unattributed, { omitPair: suppressPlcCovPairs })}
                 </td>
                 <td className={cn(TD, "text-center")}>
-                  {cpdComplianceCell(unattributed, false, suppressCpdPairs)}
+                  {cpdComplianceCell(unattributed, { omitPair: suppressCpdPairs })}
                 </td>
                 <td className={cn(TD, "text-center")}>{candidatesCell(unattributed)}</td>
               </tr>
@@ -690,10 +696,10 @@ export function BreakdownTable({
               <td className={cn(TD, "text-center")}>{ptrCell(total, true)}</td>
               <td className={cn(TD, "text-center")}>{vacancyCell(total, true)}</td>
               <td className={cn(TD, "text-center")}>
-                {plcCoverageCell(total, true, suppressPlcCovPairs)}
+                {plcCoverageCell(total, { bold: true, omitPair: suppressPlcCovPairs })}
               </td>
               <td className={cn(TD, "text-center")}>
-                {cpdComplianceCell(total, true, suppressCpdPairs)}
+                {cpdComplianceCell(total, { bold: true, omitPair: suppressCpdPairs })}
               </td>
               <td className={cn(TD, "text-center")}>{candidatesCell(total)}</td>
             </tr>
