@@ -196,7 +196,11 @@ export interface TeacherCpdPanel {
   threshold: StatusValue;
   /** Σteachers_meeting_cpd_threshold ÷ Σteacher_headcount (AC-14). Sexed. */
   thresholdRate: StatusRate;
-  /** True only when all three categories are populated AND they sum to the total (C8/AC-9). */
+  /**
+   * True only when all three categories are populated, they sum to the total (C8/AC-9), AND the sums
+   * are displayable — false at headcount == 1, where R-B withholds the category sums so the "M + S + R
+   * = total" caption must not re-expose them.
+   */
   categoriesReconcile: boolean;
   /** The stated statutory threshold ("(20 pts)"). `null` when the subtree does not agree on one. */
   ntcCpdTarget: number | null;
@@ -227,8 +231,10 @@ export interface TeacherCpdPanel {
    * CPD-compliance count + rate) on the ANNUAL roll — so a subtree small in only one cut has only that
    * cut's figures withheld, and this flag is still true. A figure already `ABSENT` is never counted
    * (a data-absence is not a withholding). The panel keys its PER-CUT caveat lines off the figure
-   * statuses themselves, so the sentence always names the cut it is true of. Inert for any normal
-   * district/region/national scope, where both rolls are far above the threshold.
+   * statuses themselves, so the sentence always names the cut it is true of. For a normal
+   * district/region/national scope both rolls are far above the threshold — EXCEPT that R-B' can set
+   * this true at a large roll when few teachers EARNED any CPD (the points-mean divisor is a small
+   * cell), and R-B sets it true at a singleton (headcount == 1) scope via the withheld points sums.
    */
   smallEntityWithheld: boolean;
 }
@@ -547,6 +553,61 @@ export async function getTeacherCpd(
       };
 
       /**
+       * R-B — THE SINGLETON SUMS (CPD-SMALL-SCHOOL-DIFFERENCING-RULING R-B). #403 withholds the
+       * per-teacher MEANS/RATES/COUNTS but leaves the points SUMS (pointsTotal, the three category
+       * totals, plcEarnedPoints) published. A SUM over exactly ONE teacher IS that one teacher's
+       * record, arithmetically defeating the withholding of the mean beside it. So the sums are
+       * withheld when the entity's own ANNUAL headcount is KNOWN and EXACTLY 1.
+       *
+       * ⚠ THE BOUNDARY IS `=== 1`, NOT `< SMALL_CELL_THRESHOLD`. A sum over 2–4 teachers is no
+       * individual's record and MUST stay published — over-withholding it would blank the smallest
+       * multi-teacher schools' CPD totals for no privacy gain. This is the singleton-identity test
+       * ("a sum of one is that one"), a different KIND of test from the small-cell threshold, and it
+       * deliberately does not reuse `SMALL_CELL_THRESHOLD`. Fails OPEN on a NULL headcount exactly as
+       * `withholdSmall` does: an already-ABSENT sum stays ABSENT ("we cannot see it"), never relabelled.
+       */
+      const annualSingleton = annualAllHeadcount !== null && annualAllHeadcount === 1;
+      const withholdSingletonSum = (figure: StatusValue): StatusValue => {
+        if (!annualSingleton || figure.status === "ABSENT") return figure;
+        anySmallEntityWithheld = true;
+        return { status: "WITHHELD" };
+      };
+
+      /**
+       * R-B' — THE MEAN'S DIVISOR IS A SUBPOPULATION (CPD-SMALL-SCHOOL-DIFFERENCING-RULING R-B').
+       * `pointsMean` divides by `cpd_points_teacher_count` — only the teachers who earned ANY points —
+       * NOT by `teacher_headcount`. So a 2-earner cohort at a 40-teacher scope (headcount not small, so
+       * `annualSmall` is false) still publishes a 2-person mean. A surfaced per-teacher mean must be
+       * withheld when its OWN divisor is below the threshold, independent of headcount. This reuses
+       * `SMALL_CELL_THRESHOLD` (it is a genuine small-cell test, unlike R-B's singleton). `pointsMean` is
+       * the ONLY surfaced per-teacher figure with a subpopulation divisor; every other rate divides by
+       * the full `teacher_headcount` roll and stays gated on headcount alone. The sexed sub-figures are
+       * gated on THAT sex's own earner count inside the parity build below.
+       */
+      const earnersAll = annualAll ? num(annualAll.points_teachers) : null;
+      const pointsMeanDivisorSmall =
+        earnersAll !== null && entityHeadcountDisclosesIndividual(earnersAll);
+
+      /**
+       * R-B'.1 — THE EARNER DIVISOR IS COMPLEMENTARY (CPD-SMALL-SCHOOL-DIFFERENCING-RULING R-B'.1,
+       * Quinn F2). R-B''s headcount gate is complementary (either sex small → both sexes drop, via
+       * `sexedStaffDisclosureDecision`), but its EARNER gate would fire unilaterally — and withholding
+       * the women's mean while publishing the men's AND the parent earner divisor narrows the withheld
+       * small group's mean to a tiny candidate set, the same shape the sexed rule stops ("not optional").
+       * So the earner gate is made complementary TOO: if EITHER sex's own earner count is a KNOWN value in
+       * the disclosive band `0 < earn < threshold`, the WHOLE split is dropped (the parent stays). A
+       * NULL/zero earner count for a sex is ABSENT, not withheld — its sub-figure is already absent and no
+       * small published cell exists to protect — so it does NOT by itself trigger the complementary drop.
+       */
+      const sexEarnerDisclosive = (sex: string): boolean => {
+        const row = annualBySex.get(sex);
+        const earn = row ? num(row.points_teachers) : null;
+        return earn !== null && earn > 0 && entityHeadcountDisclosesIndividual(earn);
+      };
+      const pointsMeanSplitDiscloses =
+        sexEarnerDisclosive("MALE") || sexEarnerDisclosive("FEMALE");
+
+      /**
        * The sexed metrics, as rows the suppression module can blank. Pairs rather than rates, so a
        * suppressed cell loses the INPUTS too (a published numerator beside a published total is the
        * complement the rule exists to withhold).
@@ -642,16 +703,18 @@ export async function getTeacherCpd(
       const headcount = annualAll ? (num(annualAll.headcount) ?? 0) : 0;
       const pointsTotalSum = annualAll ? num(annualAll.points_total) : null;
       const pointsTotalRows = count(annualAll?.points_total_rows);
-      const pointsMean = withParity(
-        ntcRate(
-          pointsTotalSum,
-          pointsTotalRows,
-          annualAll ? num(annualAll.points_teachers) : null,
-          ntcProvenance,
-        ),
+      const pointsMeanBase = withParity(
+        ntcRate(pointsTotalSum, pointsTotalRows, earnersAll, ntcProvenance),
         "pointsMean",
         (p) => ntcRate(p.num, p.rows, p.den, ntcProvenance),
       );
+      // R-B'.1: drop the WHOLE split (keep the parent) when either sex's earner count is a known 1..4.
+      // Omitting `bySex` is the complementary withholding — the surface then renders no parity row, so no
+      // published sex figure can narrow the withheld one. The parent mean is still subject to its own
+      // R-B' divisor gate and the #403 headcount gate at the return site below.
+      const pointsMean: StatusRate = pointsMeanSplitDiscloses
+        ? { ...pointsMeanBase, bySex: undefined }
+        : pointsMeanBase;
       const thresholdRate = withParity(
         ntcRate(
           annualAll ? num(annualAll.threshold) : null,
@@ -702,6 +765,10 @@ export async function getTeacherCpd(
         mandatorySum !== null &&
         specialisedSum !== null &&
         recommendedSum !== null &&
+        // R-B/AC-14: at headcount == 1 the category SUMS are WITHHELD at the return site, so the
+        // reconciliation caption must NOT render — stating "M + S + R = total" would re-expose the three
+        // withheld values. The math still holds; this flag is "reconciles AND is displayable".
+        !annualSingleton &&
         Math.abs(mandatorySum + specialisedSum + recommendedSum - pointsTotalSum) < 0.01;
 
       /**
@@ -767,8 +834,13 @@ export async function getTeacherCpd(
         // Session coverage is sessions held ÷ expected — about cadence, not individual teachers — so it
         // is NOT a per-teacher figure and is left shown.
         sessionCoverage,
-        pointsMean: withholdSmall(pointsMean, annualSmall),
-        pointsTotal: ntcValue(pointsTotalSum, pointsTotalRows, ntcProvenance),
+        // R-B': the parent mean is also withheld when its own all-earners divisor is a small cell,
+        // not only when the headcount roll is (the subpopulation-divisor rule).
+        pointsMean: withholdSmall(pointsMean, annualSmall || pointsMeanDivisorSmall),
+        // R-B: the points SUMS are that one teacher's record at headcount == 1.
+        pointsTotal: withholdSingletonSum(
+          ntcValue(pointsTotalSum, pointsTotalRows, ntcProvenance),
+        ),
         /**
          * C8's real subset, read STRAIGHT off its own column — Σ`plc_earned_points_total`, never a
          * relabelled total and never re-derived. `plcValue` (not `ntcValue`) is the constructor, so
@@ -778,13 +850,16 @@ export async function getTeacherCpd(
          * is REAL_ZERO ("nobody earned any PLC points"), not the sourcing gate's ABSENT — PLC points
          * always have a feed. ABSENT here means only that no row carried the column at all.
          */
-        plcEarnedPoints: plcValue(
-          annualAll ? num(annualAll.plc_earned_total) : null,
-          count(annualAll?.plc_earned_total_rows),
+        plcEarnedPoints: withholdSingletonSum(
+          plcValue(
+            annualAll ? num(annualAll.plc_earned_total) : null,
+            count(annualAll?.plc_earned_total_rows),
+          ),
         ),
-        mandatory,
-        specialised,
-        recommended,
+        // R-B: the three category SUMS are the one teacher's record at headcount == 1, too.
+        mandatory: withholdSingletonSum(mandatory),
+        specialised: withholdSingletonSum(specialised),
+        recommended: withholdSingletonSum(recommended),
         mandatoryCov: withholdSmall(
           covRate("mandatoryCov", "mandatory_teachers", "mandatory_teachers_rows"),
           annualSmall,

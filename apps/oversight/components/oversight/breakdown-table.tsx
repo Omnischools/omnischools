@@ -223,6 +223,55 @@ export function BreakdownTable({
   // the `hasCoverage` pair: 8→10 with coverage, 6→8 without.
   const columns = hasCoverage ? 10 : 8;
 
+  /* ── R-A · DIFFERENCING DEFENCE (CPD-SMALL-SCHOOL-DIFFERENCING-RULING) ─────────────────────────────
+   * The per-cell SMALL_ENTITY withholding (#403, primary) em-dashes a small child's OWN cell, but the
+   * kept sibling + TOTAL count-pair tooltips ("N of M met" / "X of Y in a PLC") let an officer SUBTRACT
+   * off the Σchildren ≡ total invariant and recover a lone withheld child's exact figure — the sexed
+   * complement in a different coat. So, PER CUT (TERM PLC coverage, ANNUAL CPD compliance), when the
+   * rows withheld on that cut together still form a small cell — `Σ(their own headcount) < threshold` —
+   * the INTEGER count-pair tooltip is dropped from the WHOLE column (children, unattributed AND total),
+   * while every PERCENTAGE stays (C19: the tier % is a load-bearing Σ÷Σ and is NOT the vector). When ≥2
+   * rows are withheld and their combined headcount ≥ threshold, the differenced residual is a legitimate
+   * ≥5 aggregate that isolates nobody, so the pairs are SAFE and kept (no over-suppression). This is
+   * presentation-only: no numerator/denominator is touched, so Σchildren≡total and the tier Σ÷Σ stay
+   * byte-identical; `breakdown.ts` is untouched. Inert at region/national (children are districts/regions,
+   * headcount ≫ threshold) — it bites only where children can be schools, exactly as scoped. The two cuts
+   * are gated INDEPENDENTLY on their own roll (a school small on only one cut drops only that column's
+   * pairs). The actually-small cells keep their primary `SMALL_ENTITY_DISCLOSURE_TITLE` em-dash. */
+  const reconRows: BreakdownRow[] = [
+    ...children,
+    ...(unattributed === null ? [] : [unattributed]),
+  ];
+  // A row is PRIMARY-WITHHELD on a cut iff its own cell would show the privacy em-dash — i.e. it has a
+  // measurable figure on that cut (so it contributes to the total's Σ) AND its own headcount is small.
+  // These mirror `plcCoverageCell`/`cpdComplianceCell`'s own-withhold conditions exactly.
+  const plcCovWithheld = (r: BreakdownRow): boolean =>
+    r.plcCoverage !== null &&
+    r.plcTermHeadcount !== null &&
+    entityHeadcountDisclosesIndividual(r.plcTermHeadcount);
+  const cpdWithheld = (r: BreakdownRow): boolean =>
+    ntcProvenance !== null &&
+    r.plcAnnualRows > 0 &&
+    r.plcThresholdRows > 0 &&
+    r.cpdCompliance !== null &&
+    r.plcAnnualHeadcount !== null &&
+    entityHeadcountDisclosesIndividual(r.plcAnnualHeadcount);
+  const cutDiscloses = (
+    withheld: (r: BreakdownRow) => boolean,
+    ownHeadcount: (r: BreakdownRow) => number | null,
+  ): boolean => {
+    const rows = reconRows.filter(withheld);
+    if (rows.length === 0) return false;
+    // The differencing recovers exactly Σ(withheld rows' headcount); it discloses an individual iff that
+    // combined cell is itself small — the SAME shared predicate, applied to the sum, so no fresh literal
+    // and no second copy of the threshold. ≥2 withheld rows whose combined headcount reaches the
+    // threshold form a legitimate ≥5 aggregate that isolates nobody, so the pairs stay (no over-suppress).
+    const sum = rows.reduce((acc, r) => acc + (ownHeadcount(r) ?? 0), 0);
+    return entityHeadcountDisclosesIndividual(sum);
+  };
+  const suppressPlcCovPairs = cutDiscloses(plcCovWithheld, (r) => r.plcTermHeadcount);
+  const suppressCpdPairs = cutDiscloses(cpdWithheld, (r) => r.plcAnnualHeadcount);
+
   /** One cell renderer per measure, so the child rows, the unattributed row and the total agree. */
   const schoolsCell = (row: BreakdownRow) =>
     row.schoolsReporting === null || row.schoolsRegistered === null ? (
@@ -309,7 +358,10 @@ export function BreakdownTable({
    * data", NEVER a 0 (C17); a measured 0% (teachers on roll but none in a PLC) is a real zero and
    * renders as "0.0%", visibly distinct from the absence.
    */
-  const plcCoverageCell = (row: BreakdownRow, bold?: boolean) => {
+  const plcCoverageCell = (
+    row: BreakdownRow,
+    { bold, omitPair }: { bold?: boolean; omitPair?: boolean } = {},
+  ) => {
     if (row.plcCoverage === null) return <Absent title="No PLC data" />;
     // SMALL-ENTITY WITHHOLDING — a named school with fewer than SMALL_CELL_THRESHOLD teachers makes
     // "N of M teachers take part in a PLC" individually attributable (suppression.ts's owner policy).
@@ -321,8 +373,11 @@ export function BreakdownTable({
       entityHeadcountDisclosesIndividual(row.plcTermHeadcount)
     )
       return <Absent title={SMALL_ENTITY_DISCLOSURE_TITLE} />;
+    // R-A DIFFERENCING DEFENCE — when this cut's withheld rows still form a small cell, drop the INTEGER
+    // count-pair tooltip from EVERY published cell on the column (and the total) so a lone withheld
+    // child cannot be recovered by subtraction. The percentage below is untouched (C19).
     const title =
-      row.plcInPlc === null || row.plcTermHeadcount === null
+      omitPair || row.plcInPlc === null || row.plcTermHeadcount === null
         ? undefined
         : `${formatCount(row.plcInPlc)} of ${formatCount(
             row.plcTermHeadcount,
@@ -351,7 +406,10 @@ export function BreakdownTable({
    * prevent. The chip is the ONE `ntcProvenance` the reader resolved, so LIVE removes it with no other
    * change. The total row's figure is the re-derived tier rate (Σ÷Σ), never an average of the cells.
    */
-  const cpdComplianceCell = (row: BreakdownRow, bold?: boolean) => {
+  const cpdComplianceCell = (
+    row: BreakdownRow,
+    { bold, omitPair }: { bold?: boolean; omitPair?: boolean } = {},
+  ) => {
     // Fail CLOSED when the CPD read failed: the breakdown's threshold rows can outlive that failure, so
     // without a resolved provenance a printed figure would claim "measured" by omitting the chip (C6).
     if (ntcProvenance === null)
@@ -372,8 +430,11 @@ export function BreakdownTable({
       entityHeadcountDisclosesIndividual(row.plcAnnualHeadcount)
     )
       return <Absent title={SMALL_ENTITY_DISCLOSURE_TITLE} />;
+    // R-A DIFFERENCING DEFENCE — drop the INTEGER count-pair tooltip from every published cell + total
+    // on this column when the cut's withheld rows still form a small cell, so a lone withheld child
+    // cannot be differenced out. The percentage and the DEMO chip below are untouched (C19).
     const title =
-      row.plcThreshold === null || row.plcAnnualHeadcount === null
+      omitPair || row.plcThreshold === null || row.plcAnnualHeadcount === null
         ? undefined
         : `${formatCount(row.plcThreshold)} of ${formatCount(
             row.plcAnnualHeadcount,
@@ -543,8 +604,12 @@ export function BreakdownTable({
                 </td>
                 <td className={cn(TD, "text-center")}>{ptrCell(row)}</td>
                 <td className={cn(TD, "text-center")}>{vacancyCell(row)}</td>
-                <td className={cn(TD, "text-center")}>{plcCoverageCell(row)}</td>
-                <td className={cn(TD, "text-center")}>{cpdComplianceCell(row)}</td>
+                <td className={cn(TD, "text-center")}>
+                  {plcCoverageCell(row, { omitPair: suppressPlcCovPairs })}
+                </td>
+                <td className={cn(TD, "text-center")}>
+                  {cpdComplianceCell(row, { omitPair: suppressCpdPairs })}
+                </td>
                 <td className={cn(TD, "text-center")}>{candidatesCell(row)}</td>
               </tr>
             ))}
@@ -587,8 +652,12 @@ export function BreakdownTable({
                 </td>
                 <td className={cn(TD, "text-center")}>{ptrCell(unattributed)}</td>
                 <td className={cn(TD, "text-center")}>{vacancyCell(unattributed)}</td>
-                <td className={cn(TD, "text-center")}>{plcCoverageCell(unattributed)}</td>
-                <td className={cn(TD, "text-center")}>{cpdComplianceCell(unattributed)}</td>
+                <td className={cn(TD, "text-center")}>
+                  {plcCoverageCell(unattributed, { omitPair: suppressPlcCovPairs })}
+                </td>
+                <td className={cn(TD, "text-center")}>
+                  {cpdComplianceCell(unattributed, { omitPair: suppressCpdPairs })}
+                </td>
                 <td className={cn(TD, "text-center")}>{candidatesCell(unattributed)}</td>
               </tr>
             )}
@@ -626,8 +695,12 @@ export function BreakdownTable({
               </td>
               <td className={cn(TD, "text-center")}>{ptrCell(total, true)}</td>
               <td className={cn(TD, "text-center")}>{vacancyCell(total, true)}</td>
-              <td className={cn(TD, "text-center")}>{plcCoverageCell(total, true)}</td>
-              <td className={cn(TD, "text-center")}>{cpdComplianceCell(total, true)}</td>
+              <td className={cn(TD, "text-center")}>
+                {plcCoverageCell(total, { bold: true, omitPair: suppressPlcCovPairs })}
+              </td>
+              <td className={cn(TD, "text-center")}>
+                {cpdComplianceCell(total, { bold: true, omitPair: suppressCpdPairs })}
+              </td>
               <td className={cn(TD, "text-center")}>{candidatesCell(total)}</td>
             </tr>
           </tbody>

@@ -916,8 +916,13 @@ describe("the sourcing gate is never laundered into a zero (AC-10/11)", () => {
     // per-school comparison divides the PLC points by the PLC EARNERS, never by the any-CPD earners
     // and never using the stored all-category mean; and no figure branches on the provenance value.
     const code = readCode("lib/oversight/cpd.ts");
-    expect(code).toMatch(/plcEarnedPoints: plcValue\(/);
-    expect(code).not.toMatch(/plcEarnedPoints: ntcValue/);
+    // The VALUE constructor is the un-chipped PLC one — never `ntcValue` (so no DEMO chip can reach it).
+    // The R-B singleton-sum wrapper `withholdSingletonSum(...)` only adds the headcount==1 WITHHELD
+    // state; it constructs nothing and cannot introduce a chip, so `plcValue` stays the constructor.
+    expect(code).toMatch(/plcEarnedPoints: withholdSingletonSum\(\s*plcValue\(/);
+    // The constructor swap we guard against would sit INSIDE the wrapper now, so the pattern must look
+    // there — `/plcEarnedPoints: ntcValue/` became vacuous once the wrapper was introduced (Quinn F3).
+    expect(code).not.toMatch(/plcEarnedPoints: withholdSingletonSum\(\s*ntcValue/);
     expect(code).toMatch(
       /fpp\.plc_earned_points_total\s*\n?\s*\/ nullif\(fpp\.plc_earned_teacher_count, 0\) >= fpp\.annual_plc_target/,
     );

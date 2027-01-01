@@ -571,10 +571,13 @@ describe("the rule is ONE threshold and ONE sentence, both from suppression.ts",
       expect(code).not.toMatch(/headcount\s*<\s*[0-9]/);
       expect(code).not.toMatch(/SMALL_CELL_THRESHOLD\s*[-+]/);
     }
-    // And the two cells that implement it route through the SHARED predicate rather than a
-    // comparison of their own — one per cell (plc-coverage and cpd-compliance).
+    // And every use routes through the SHARED predicate rather than a comparison of its own. Five
+    // call sites: the two cells' own-withhold check (plc-coverage, cpd-compliance) PLUS the three the
+    // R-A differencing defence added — `plcCovWithheld`, `cpdWithheld`, and `cutDiscloses` applied to
+    // the combined withheld-headcount SUM (so even the "is the differenced residual a small cell" test
+    // reuses the one predicate, never a fresh `< 5`).
     const table = readCode("components/oversight/breakdown-table.tsx");
-    expect((table.match(/entityHeadcountDisclosesIndividual\(/g) ?? []).length).toBe(2);
+    expect((table.match(/entityHeadcountDisclosesIndividual\(/g) ?? []).length).toBe(5);
     expect(table).not.toMatch(/< SMALL_CELL_THRESHOLD/);
   });
 });
@@ -894,10 +897,17 @@ describe("the rule is keyed on the ROW's own denominator at every tier", () => {
     expect(wassa.plcTermHeadcount).toBe(D.termHeadcount);
     expect(wassa.plcAnnualHeadcount).toBe(D.annualHeadcount);
     const markup = renderLive(b, "REGION");
+    // The district row PUBLISHES its figure — it is keyed on its OWN 555-teacher denominator, not on
+    // its small children one tier down (the point of this tier test): its % renders, not an em-dash.
     expect(markup).toContain("85.1%");
     expect(markup).toContain("56.6%");
-    // The district row publishes even though FOUR of its own schools are withheld one tier down.
-    expect(markup).toContain(`${D.threshold} of ${D.annualHeadcount}`);
+    // R-A DIFFERENCING DEFENCE: this seeded region also holds a genuinely TINY district sibling
+    // (Sekondi-Takoradi Metro, <5 teachers) which IS withheld, and it is the lone sub-threshold
+    // withheld row — so the count-pair tooltips are now dropped from the whole column to stop that
+    // 3-teacher district being differenced out of the published sibling + total. The ruling's "inert
+    // at region" prose assumed districts are always ≫5; the predicate is headcount-based, so it
+    // correctly fires for a real tiny district. The published row's PERCENTAGE is untouched.
+    expect(markup).not.toContain(`${D.threshold} of ${D.annualHeadcount}`);
   });
 
   it("a REGION child of the national tier is published for the same reason (AC-14)", async () => {

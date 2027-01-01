@@ -499,6 +499,19 @@ export function CpdPanel({
           </p>
         ) : null}
 
+        {/* R-F4 — THE STATUTORY CONSTANT, STATED STANDALONE (CPD-SMALL-SCHOOL-DIFFERENCING-RULING).
+            `ntcCpdTarget` is a NATIONAL statutory constant (the reader surfaces it only when the whole
+            subtree agrees on one value), so it discloses nothing about any individual and is NEVER
+            withheld. Spoken standalone here — not only inside the per-teacher sentences below — so a
+            fully-withheld small-entity panel still states the national requirement. `annualPlcTarget`
+            is a per-SCHOOL scalar and is deliberately NOT surfaced here (it stays inside B4's count). */}
+        {target === null ? null : (
+          <p className="mt-1 text-[11px] text-navy">
+            National CPD requirement:{" "}
+            <span className="font-mono">{formatPoints(target)} pts</span> a year.
+          </p>
+        )}
+
         {/* B1 — the headline mean. Denominator is cpd_points_teacher_count, NOT headcount (AC-14). */}
         <div className="mt-3">
           {data.pointsMean.status === "ABSENT" ||
@@ -750,9 +763,13 @@ export function CpdPanel({
           zero.
         </p>
       ) : null}
+      {/* The <5-ON-ROLL caveat is keyed on the figures gated by the ANNUAL headcount roll —
+          threshold, its rate, and the three category coverages (all divide by teacher_headcount). It is
+          deliberately NOT keyed on pointsMean: pointsMean can be withheld for a small EARNER divisor at
+          a large roll (R-B'), where "fewer than 5 teachers are on roll" would be FALSE beside a
+          published "1 of 40 teachers met …" line (Quinn F1). That cause gets its own honest line below. */}
       {data.threshold.status === "WITHHELD" ||
       data.thresholdRate.status === "WITHHELD" ||
-      data.pointsMean.status === "WITHHELD" ||
       data.mandatoryCov.status === "WITHHELD" ||
       data.specialisedCov.status === "WITHHELD" ||
       data.recommendedCov.status === "WITHHELD" ? (
@@ -761,6 +778,18 @@ export function CpdPanel({
           fewer than {SMALL_CELL_THRESHOLD} teachers are on roll this year, and a
           per-teacher figure that small would point to individuals. They are withheld, not
           zero.
+        </p>
+      ) : null}
+      {/* R-B' — the CPD-points MEAN withheld because its OWN divisor (the teachers who earned any CPD) is
+          a small cell, at a roll that is NOT itself small. A separate, truthful sentence: the reason is
+          the earner count, never the roll. At a small roll the line above already covers it (headcount
+          < threshold), so this one is gated on a roll AT or ABOVE the threshold to avoid saying it twice. */}
+      {data.pointsMean.status === "WITHHELD" &&
+      data.headcount >= SMALL_CELL_THRESHOLD ? (
+        <p className="mt-4 border-t border-border-1 pt-3 text-[10.5px] italic text-navy-3">
+          The CPD-points mean is withheld for this {tierNoun} — fewer than{" "}
+          {SMALL_CELL_THRESHOLD} teachers here earned any CPD this year, so a mean over so
+          few would point to individuals. It is withheld, not zero.
         </p>
       ) : null}
 
