@@ -3,11 +3,18 @@ import { env } from "@/lib/env";
 /**
  * Email abstraction (BUILD_STACK: Resend). Console provider until RESEND_API_KEY is set.
  */
+/** A file attached to an email. `content` is the raw bytes, base64-encoded (Resend's wire format). */
+export interface EmailAttachment {
+  filename: string;
+  content: string; // base64
+  contentType?: string;
+}
 export interface EmailMessage {
   to: string;
   subject: string;
   html: string;
   from?: string;
+  attachments?: EmailAttachment[];
 }
 export interface EmailResult {
   ok: boolean;
@@ -20,8 +27,9 @@ const DEFAULT_FROM = "Omnischools <noreply@omnischools.gh>";
 
 class ConsoleEmailProvider {
   readonly name = "console";
-  async send({ to, subject }: EmailMessage): Promise<EmailResult> {
-    console.info(`[email:console] → ${to}: ${subject}`);
+  async send({ to, subject, attachments }: EmailMessage): Promise<EmailResult> {
+    const att = attachments?.length ? ` (+${attachments.length} attachment)` : "";
+    console.info(`[email:console] → ${to}: ${subject}${att}`);
     return { ok: true, provider: this.name, id: `console-${Date.now()}` };
   }
 }
@@ -41,6 +49,15 @@ class ResendEmailProvider {
           to: msg.to,
           subject: msg.subject,
           html: msg.html,
+          ...(msg.attachments?.length
+            ? {
+                attachments: msg.attachments.map((a) => ({
+                  filename: a.filename,
+                  content: a.content,
+                  ...(a.contentType ? { content_type: a.contentType } : {}),
+                })),
+              }
+            : {}),
         }),
       });
       if (!res.ok) return { ok: false, provider: this.name, error: `HTTP ${res.status}` };

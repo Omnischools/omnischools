@@ -16,6 +16,7 @@ import {
 } from "@/db/schema";
 import { num } from "@/lib/fees-helpers";
 import { VoidRefundDrawer } from "@/components/billing/void-refund-drawer";
+import { EmailReceiptButton } from "@/components/billing/email-receipt-button";
 
 export const dynamic = "force-dynamic";
 
@@ -71,7 +72,11 @@ export default async function PaymentDetailPage(
     if (!payment) return null;
 
     const [guardian] = await tx
-      .select({ name: studentGuardians.name, phone: studentGuardians.phone })
+      .select({
+        name: studentGuardians.name,
+        phone: studentGuardians.phone,
+        email: studentGuardians.email,
+      })
       .from(studentGuardians)
       .where(eq(studentGuardians.studentId, payment.studentId))
       .orderBy(desc(studentGuardians.isPrimary))
@@ -302,14 +307,12 @@ export default async function PaymentDetailPage(
                     >
                       Download
                     </a>
-                    <button
-                      type="button"
-                      disabled
-                      title="Emailing parents is coming soon"
-                      className="cursor-not-allowed rounded-md border border-border-2 px-2.5 py-1 text-xs font-semibold text-navy-3 opacity-60"
-                    >
-                      Email
-                    </button>
+                    {!receipt.voidedAt && (
+                      <EmailReceiptButton
+                        paymentId={payment.id}
+                        guardianEmail={guardian?.email ?? null}
+                      />
+                    )}
                   </div>
                 </div>
                 <p className="mt-3 text-xs text-navy-3">
