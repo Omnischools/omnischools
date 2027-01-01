@@ -89,6 +89,7 @@ export const SHOWN_AUDIT_ENTITIES = new Set([
   "discount", // discount config
   "invoice", // invoice (operational finance)
   "invoice_batch", // invoice-run summary
+  "receipt", // receipt-emailed-to-guardian event — operational finance (same class as invoice); audit `after` holds the recipient email + receipt number, no student mark. Guardian contact is already staff-visible on the payment page.
   "book_category", // bookkeeping category config
   "book_entry", // bookkeeping ledger entry (operational finance, not a student mark)
   "fixed_asset", // asset-register entry

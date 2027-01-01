@@ -5,6 +5,9 @@ import { withSchool } from "@/lib/db/rls";
 import { recordAudit } from "@/lib/db/audit";
 import { requireSchool, resolveActor } from "@/lib/auth/server";
 import { sendSms } from "@/lib/sms";
+import { sendEmail } from "@/lib/email";
+import { buildReceiptData } from "@/lib/data/receipt-data";
+import { renderReceiptPdf } from "@/lib/pdf/render-receipt";
 import { safeRevalidate } from "@/lib/revalidate";
 import { randomBytes } from "node:crypto";
 import {
@@ -501,5 +504,84 @@ export async function voidPayment(input: unknown): Promise<VoidPaymentResult> {
     return { ok: true };
   } catch {
     return { ok: false, error: "Could not void the payment. Please try again." };
+  }
+}
+
+// ---------------------------------------------------------------- email receipt
+const EmailReceiptSchema = z.object({ paymentId: z.string().uuid() });
+
+export type EmailReceiptResult = { ok: true; to: string } | { ok: false; error: string };
+
+/** Escape the few characters that would break out of our HTML email body. */
+function escHtml(s: string): string {
+  return s
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+/**
+ * Email a payment receipt to the student's primary guardian as a PDF attachment. Reuses the
+ * same tenant-scoped builder + PDF engine as the staff download route, so the attached receipt
+ * is byte-identical to what `/api/receipts/[paymentId]` streams. The send goes through the shared
+ * `sendEmail` abstraction (Resend when `RESEND_API_KEY` is set, console otherwise) and is
+ * audit-logged. Refuses when the receipt is missing/voided or no guardian email is on file.
+ */
+export async function emailReceipt(input: unknown): Promise<EmailReceiptResult> {
+  const { school } = await requireSchool();
+  const parsed = EmailReceiptSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Invalid request." };
+  const { paymentId } = parsed.data;
+  const actor = await resolveActor(school.id);
+
+  try {
+    const built = await withSchool(school.id, (tx) =>
+      buildReceiptData(tx, school.id, paymentId),
+    );
+    if (!built) return { ok: false, error: "Receipt not found." };
+    if (built.data.voided) {
+      return { ok: false, error: "This payment has been voided; its receipt can't be emailed." };
+    }
+    const to = built.guardianEmail?.trim();
+    if (!to) return { ok: false, error: "No email address is on file for this parent." };
+
+    const pdf = await renderReceiptPdf(built.data);
+    const schoolName = built.data.school.name;
+    const res = await sendEmail({
+      to,
+      subject: `Receipt ${built.data.receiptNumber} — ${schoolName}`,
+      html:
+        `<p>Dear ${escHtml(built.data.payer.name)},</p>` +
+        `<p>Please find attached your payment receipt <strong>${escHtml(built.data.receiptNumber)}</strong> ` +
+        `for <strong>${escHtml(schoolName)}</strong>.</p>` +
+        `<p>Thank you.</p>`,
+      attachments: [
+        {
+          filename: `Receipt-${built.data.receiptNumber}.pdf`,
+          content: pdf.toString("base64"),
+          contentType: "application/pdf",
+        },
+      ],
+    });
+    if (!res.ok) {
+      return { ok: false, error: "The email could not be sent. Please try again." };
+    }
+
+    await withSchool(school.id, (tx) =>
+      recordAudit(tx, {
+        schoolId: school.id,
+        actionType: "emailed",
+        entityType: "receipt",
+        entityId: paymentId,
+        actorUserId: actor.id ?? undefined,
+        after: { to, provider: res.provider, receiptNumber: built.data.receiptNumber },
+      }),
+    );
+
+    safeRevalidate(`/billing/payments/${paymentId}`);
+    return { ok: true, to };
+  } catch {
+    return { ok: false, error: "The email could not be sent. Please try again." };
   }
 }

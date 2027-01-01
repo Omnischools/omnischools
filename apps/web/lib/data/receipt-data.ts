@@ -57,7 +57,7 @@ export async function buildReceiptData(
   tx: Tx,
   schoolId: string,
   paymentId: string,
-): Promise<{ data: ReceiptData; studentCode: string } | null> {
+): Promise<{ data: ReceiptData; studentCode: string; guardianEmail: string | null } | null> {
   const [p] = await tx
     .select({
       id: payments.id,
@@ -98,6 +98,7 @@ export async function buildReceiptData(
     .select({
       name: studentGuardians.name,
       phone: studentGuardians.phone,
+      email: studentGuardians.email,
       relationship: studentGuardians.relationship,
     })
     .from(studentGuardians)
@@ -193,5 +194,5 @@ export async function buildReceiptData(
       : null,
   };
 
-  return { data, studentCode: p.studentCode };
+  return { data, studentCode: p.studentCode, guardianEmail: guardian?.email ?? null };
 }
